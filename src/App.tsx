@@ -58,6 +58,12 @@ function stripMarkdownForUI(text: string): string {
     .trim()
 }
 
+function getNoteCategory(note: Note): NoteCategory {
+  if (note.category && note.category !== 'general') return note.category
+  if (/(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(note.body)) return 'todo'
+  return note.category || 'general'
+}
+
 function cleanDisplayTitle(note: Note): string {
   if (note.title && note.title.trim()) {
     return stripMarkdownForUI(note.title)
@@ -65,12 +71,12 @@ function cleanDisplayTitle(note: Note): string {
   const lines = note.body.trim().split('\n').filter(Boolean)
   const firstLine = lines[0] ?? ''
   const cleaned = stripMarkdownForUI(firstLine).slice(0, 50)
-  const isTodo = note.category === 'todo' || /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(note.body)
+  const isTodo = getNoteCategory(note) === 'todo'
   return cleaned || (isTodo ? 'To-do item' : 'Untitled note')
 }
 
 function cleanDisplayPreview(note: Note): string {
-  if (note.category === 'todo' || /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(note.body)) {
+  if (getNoteCategory(note) === 'todo') {
     const taskLines = note.body.split('\n').filter((l) => /^\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(l))
     if (taskLines.length > 0) {
       const doneCount = taskLines.filter((l) => /^\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]+\s*\]/.test(l)).length
@@ -1028,7 +1034,11 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     const lastRevision = history[history.length - 1]
     const bodyChanged = 'body' in patch && patch.body !== selected.body
     const shouldSnapshot = bodyChanged && (!lastRevision || Date.now() - lastRevision.savedAt > 30_000)
-    const updated: Note = { ...selected, ...patch, updatedAt: Date.now() }
+    const nextBody = 'body' in patch ? patch.body! : selected.body
+    const hasTasks = /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(nextBody)
+    const currentCat = getNoteCategory(selected)
+    const nextCategory: NoteCategory = patch.category ?? (hasTasks ? 'todo' : currentCat)
+    const updated: Note = { ...selected, ...patch, category: nextCategory, updatedAt: Date.now() }
     if (shouldSnapshot) {
       updated.history = [...history, { id: crypto.randomUUID(), title: selected.title, body: selected.body, savedAt: Date.now() }].slice(-settings.historyDepth)
     }
@@ -2448,7 +2458,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           <button
             key={cat}
             type="button"
-            className={`dn-category-tab ${categoryFilter === cat ? 'active' : ''}`}
+            className={`dn-category-tab dn-tab-${cat} ${categoryFilter === cat ? 'active' : ''}`}
             onClick={() => setCategoryFilter(cat)}
           >
             {cat !== 'all' && <span className={`dn-cat-dot dn-cat-${cat}`} />}
@@ -2583,8 +2593,9 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
         <div className="dn-note-list">{filteredNotes.map(({ note, url }) => {
           const noteTitle = cleanDisplayTitle(note)
           const notePreview = cleanDisplayPreview(note)
+          const noteCat = getNoteCategory(note)
           return (
-            <div key={`${url}:${note.id}`} className={`dn-note-row-wrap dn-cat-${note.category || 'general'} ${selectedPageUrl === url && selectedId === note.id ? 'active' : ''}`}>
+            <div key={`${url}:${note.id}`} className={`dn-note-row-wrap dn-cat-${noteCat} ${selectedPageUrl === url && selectedId === note.id ? 'active' : ''}`}>
               {showAllNotes && <input className="dn-bulk-check" type="checkbox" aria-label={`Select ${noteTitle}`} checked={bulkSelection.includes(note.id)} onChange={(event) => setBulkSelection((ids) => event.target.checked ? [...ids, note.id] : ids.filter((id) => id !== note.id))} />}
               <button className="dn-note-row" onClick={() => {
                 if (selectedPageUrl === url && selectedId === note.id) {
@@ -2609,8 +2620,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
               <div className="dn-editor-category-pills">
                 {(() => {
                   const hasTasks = /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(selected.body)
-                  const isTodo = selected.category === 'todo' || (hasTasks && (!selected.category || selected.category === 'general'))
-                  const activeCategory = isTodo ? 'todo' : (selected.category ?? 'general')
+                  const activeCategory = getNoteCategory(selected)
                   return (['general', 'todo', 'idea', 'remember', 'question'] as const).map((cat) => (
                     <button
                       key={cat}

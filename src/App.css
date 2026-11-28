@@ -398,6 +398,10 @@ button {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
+.dn-category-tab.dn-tab-todo.active {
+  color: var(--dn-cat-todo);
+}
+
 /* Category dots */
 .dn-cat-dot {
   width: 5px;
@@ -883,6 +887,30 @@ button {
   border-color: var(--dn-border);
   color: var(--dn-text);
   font-weight: 600;
+}
+
+.dn-cat-pill.dn-cat-todo.active {
+  border-color: var(--dn-cat-todo);
+  color: var(--dn-cat-todo);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.dn-cat-pill.dn-cat-idea.active {
+  border-color: var(--dn-cat-idea);
+  color: var(--dn-cat-idea);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.dn-cat-pill.dn-cat-remember.active {
+  border-color: var(--dn-cat-remember);
+  color: var(--dn-cat-remember);
+  background: rgba(99, 102, 241, 0.12);
+}
+
+.dn-cat-pill.dn-cat-question.active {
+  border-color: var(--dn-cat-question);
+  color: var(--dn-cat-question);
+  background: rgba(236, 72, 153, 0.12);
 }
 
 .dn-editor-actions {
