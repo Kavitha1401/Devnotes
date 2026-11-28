@@ -2591,19 +2591,150 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
       {statusMessage && <div className="dn-import-status" role="status">{statusMessage}<button aria-label="Dismiss message" onClick={() => setStatusMessage('')}>×</button></div>}
       {!ready ? <div className="dn-empty">Loading your notes…</div> : showTrash ? <div className="dn-trash-list">{trash.length ? trash.map((entry) => <div className="dn-trash-row" key={entry.note.id}><span><strong>{entry.note.title || 'Untitled note'}</strong><small>{safeHostname(entry.url)}</small></span><button className="dn-preview-toggle" onClick={() => restoreFromTrash(entry)}>Restore</button><button className="dn-delete" onClick={() => { const next = trash.filter((item) => item.note.id !== entry.note.id); setTrash(next); void writeTrash(next) }}>Delete forever</button></div>) : <div className="dn-empty">Trash is empty.</div>}</div> : !showAllNotes && notes.length === 0 && !query.trim() ? <div className="dn-empty-state"><strong>No notes on this page</strong><button onClick={() => createNote()}>+ New note</button></div> : filteredNotes.length === 0 ? <div className="dn-empty">{query.trim() ? `No notes match “${query}”.` : 'No notes here yet.'}</div> : <div className="dn-content">
         <div className="dn-note-list">{filteredNotes.map(({ note, url }) => {
+          const isSelected = Boolean(selected && selectedId === note.id && (selectedPageUrl === url || (!showAllNotes && url === pageUrl)))
+          if (isSelected && selected) {
+            const hasTasks = /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(selected.body)
+            const activeCategory = getNoteCategory(selected)
+            return (
+              <article key={`editor-${url}:${selected.id}`} className={`dn-editor dn-cat-${activeCategory}`}>
+                <div className="dn-editor-top">
+                  <div className="dn-editor-category-pills">
+                    {(['general', 'todo', 'idea', 'remember', 'question'] as const).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`dn-cat-pill dn-cat-${cat} ${activeCategory === cat ? 'active' : ''}`}
+                        onClick={() => {
+                          if (cat === 'todo') {
+                            const initialBody = !selected.body.trim()
+                              ? '- [ ] '
+                              : hasTasks
+                                ? selected.body
+                                : selected.body
+                                    .split('\n')
+                                    .filter(Boolean)
+                                    .map((line) => `- [ ] ${line.replace(/^\s*(?:[-*+•–—]|\d+\.)\s*/, '')}`)
+                                    .join('\n')
+                            updateSelected({ category: 'todo', body: initialBody })
+                          } else {
+                            updateSelected({ category: cat })
+                          }
+                        }}
+                      >
+                        <span className={`dn-cat-dot dn-cat-${cat}`} />
+                        {cat === 'general' ? 'Note' : cat === 'todo' ? 'To-do' : cat === 'idea' ? 'Idea' : cat === 'remember' ? 'Remember' : 'Question'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="dn-editor-actions">
+                    <button
+                      type="button"
+                      className={`dn-action-btn ${selected.pinned ? 'active' : ''}`}
+                      onClick={() => updateSelected({ pinned: !selected.pinned })}
+                      title={selected.pinned ? 'Unpin note' : 'Pin note'}
+                      aria-label={selected.pinned ? 'Unpin note' : 'Pin note'}
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill={selected.pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <line x1="12" y1="17" x2="12" y2="22" />
+                        <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V5h1a1 1 0 0 0 0-2H8a1 1 0 0 0 0 2h1v5.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="dn-action-btn dn-action-delete"
+                      onClick={() => deleteNote(selected.id, selectedPageUrl)}
+                      title="Move note to trash"
+                      aria-label="Move note to trash"
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="dn-action-btn dn-action-close"
+                      onClick={() => setSelectedId(null)}
+                      title="Minimize note"
+                      aria-label="Minimize note"
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <input className="dn-title" placeholder="Title (optional)" value={selected.title} onChange={(event) => updateNote('title', event.target.value)} />
+                {activeCategory === 'todo' ? (
+                  <TodoEditor body={selected.body} onChange={(body) => updateNote('body', body)} />
+                ) : (
+                  <textarea className="dn-body" placeholder="Start writing…" value={selected.body} onChange={(event) => updateNote('body', event.target.value)} />
+                )}
+                <TagInput key={selected.id} tags={selected.tags ?? []} onCommit={(tags) => updateNote('tags', tags)} />
+                <div className="dn-editor-collections">
+                  <div className="dn-editor-collections-pills">
+                    {(selected.collectionIds ?? []).map((colId) => {
+                      const col = collections.find((c) => c.id === colId)
+                      if (!col) return null
+                      return (
+                        <span key={col.id} className="dn-col-pill">
+                          {col.name}
+                          <button
+                            type="button"
+                            className="dn-col-remove-btn"
+                            title={`Remove from ${col.name}`}
+                            aria-label={`Remove from ${col.name}`}
+                            onClick={() => {
+                              const next = (selected.collectionIds ?? []).filter((id) => id !== col.id)
+                              updateNote('collectionIds', next)
+                            }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      )
+                    })}
+                  </div>
+                  <div className="dn-col-select-row">
+                    <select
+                      className="dn-col-select"
+                      aria-label="Add note to collection"
+                      value=""
+                      onChange={(event) => {
+                        const val = event.target.value
+                        if (!val) return
+                        if (val === '__new__') {
+                          setAddingCollection(true)
+                        } else {
+                          const next = [...new Set([...(selected.collectionIds ?? []), val])]
+                          updateNote('collectionIds', next)
+                        }
+                      }}
+                    >
+                      <option value="">+ Add to collection...</option>
+                      {collections
+                        .filter((c) => !(selected.collectionIds ?? []).includes(c.id))
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      <option value="__new__">+ Create new collection...</option>
+                    </select>
+                  </div>
+                </div>
+                {saveState === 'error' && <div className="dn-editor-error">Save failed · try editing again</div>}
+              </article>
+            )
+          }
           const noteTitle = cleanDisplayTitle(note)
           const notePreview = cleanDisplayPreview(note)
           const noteCat = getNoteCategory(note)
           return (
-            <div key={`${url}:${note.id}`} className={`dn-note-row-wrap dn-cat-${noteCat} ${selectedPageUrl === url && selectedId === note.id ? 'active' : ''}`}>
+            <div key={`${url}:${note.id}`} className={`dn-note-row-wrap dn-cat-${noteCat}`}>
               {showAllNotes && <input className="dn-bulk-check" type="checkbox" aria-label={`Select ${noteTitle}`} checked={bulkSelection.includes(note.id)} onChange={(event) => setBulkSelection((ids) => event.target.checked ? [...ids, note.id] : ids.filter((id) => id !== note.id))} />}
               <button className="dn-note-row" onClick={() => {
-                if (selectedPageUrl === url && selectedId === note.id) {
-                  setSelectedId(null)
-                } else {
-                  setSelectedPageUrl(url)
-                  setSelectedId(note.id)
-                }
+                setSelectedPageUrl(url)
+                setSelectedId(note.id)
               }}>
                 <span className="dn-note-row-text">
                   <strong>{note.pinned ? <span className="dn-pinned-badge" title="Pinned note">● </span> : null}<SearchMatch text={noteTitle} query={query} /></strong>
@@ -2614,107 +2745,6 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
             </div>
           )
         })}</div>
-        {selected ? (
-          <article className="dn-editor">
-            <div className="dn-editor-top">
-              <div className="dn-editor-category-pills">
-                {(() => {
-                  const hasTasks = /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(selected.body)
-                  const activeCategory = getNoteCategory(selected)
-                  return (['general', 'todo', 'idea', 'remember', 'question'] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`dn-cat-pill dn-cat-${cat} ${activeCategory === cat ? 'active' : ''}`}
-                      onClick={() => {
-                        if (cat === 'todo') {
-                          const initialBody = !selected.body.trim()
-                            ? '- [ ] '
-                            : hasTasks
-                              ? selected.body
-                              : selected.body
-                                  .split('\n')
-                                  .filter(Boolean)
-                                  .map((line) => `- [ ] ${line.replace(/^\s*(?:[-*+•–—]|\d+\.)\s*/, '')}`)
-                                  .join('\n')
-                          updateSelected({ category: 'todo', body: initialBody })
-                        } else {
-                          updateSelected({ category: cat })
-                        }
-                      }}
-                    >
-                      <span className={`dn-cat-dot dn-cat-${cat}`} />
-                      {cat === 'general' ? 'Note' : cat === 'todo' ? 'To-do' : cat === 'idea' ? 'Idea' : cat === 'remember' ? 'Remember' : 'Question'}
-                    </button>
-                  ))
-                })()}
-              </div>
-              <div className="dn-editor-actions">
-                <button type="button" className="dn-action-btn dn-action-close" onClick={() => setSelectedId(null)} title="Close note editor">Close</button>
-                <button type="button" className={`dn-action-btn ${selected.pinned ? 'active' : ''}`} onClick={() => updateSelected({ pinned: !selected.pinned })}>{selected.pinned ? 'Pinned' : 'Pin'}</button>
-                <button type="button" className="dn-action-btn dn-action-delete" onClick={() => deleteNote(selected.id, selectedPageUrl)} title="Move note to trash">Delete</button>
-              </div>
-            </div>
-            <input className="dn-title" placeholder="Title (optional)" value={selected.title} onChange={(event) => updateNote('title', event.target.value)} />
-            {(selected.category === 'todo' || /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(selected.body)) ? (
-              <TodoEditor body={selected.body} onChange={(body) => updateNote('body', body)} />
-            ) : (
-              <textarea className="dn-body" placeholder="Start writing…" value={selected.body} onChange={(event) => updateNote('body', event.target.value)} />
-            )}
-            <TagInput key={selected.id} tags={selected.tags ?? []} onCommit={(tags) => updateNote('tags', tags)} />
-            <div className="dn-editor-collections">
-              <div className="dn-editor-collections-pills">
-                {(selected.collectionIds ?? []).map((colId) => {
-                  const col = collections.find((c) => c.id === colId)
-                  if (!col) return null
-                  return (
-                    <span key={col.id} className="dn-col-pill">
-                      {col.name}
-                      <button
-                        type="button"
-                        className="dn-col-remove-btn"
-                        title={`Remove from ${col.name}`}
-                        aria-label={`Remove from ${col.name}`}
-                        onClick={() => {
-                          const next = (selected.collectionIds ?? []).filter((id) => id !== col.id)
-                          updateNote('collectionIds', next)
-                        }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  )
-                })}
-              </div>
-              <div className="dn-col-select-row">
-                <select
-                  className="dn-col-select"
-                  aria-label="Add note to collection"
-                  value=""
-                  onChange={(event) => {
-                    const val = event.target.value
-                    if (!val) return
-                    if (val === '__new__') {
-                      setAddingCollection(true)
-                    } else {
-                      const next = [...new Set([...(selected.collectionIds ?? []), val])]
-                      updateNote('collectionIds', next)
-                    }
-                  }}
-                >
-                  <option value="">+ Add to collection...</option>
-                  {collections
-                    .filter((c) => !(selected.collectionIds ?? []).includes(c.id))
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  <option value="__new__">+ Create new collection...</option>
-                </select>
-              </div>
-            </div>
-            {saveState === 'error' && <div className="dn-editor-error">Save failed · try editing again</div>}
-          </article>
-        ) : null}
       </div>}
     </aside>
   </>

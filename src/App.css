@@ -841,12 +841,19 @@ button {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--dn-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--dn-surface);
   padding: 12px 14px;
   gap: 10px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  margin: 3px 0;
 }
+
+.dn-editor.dn-cat-todo { border-left: 3.5px solid var(--dn-cat-todo); }
+.dn-editor.dn-cat-idea { border-left: 3.5px solid var(--dn-cat-idea); }
+.dn-editor.dn-cat-remember { border-left: 3.5px solid var(--dn-cat-remember); }
+.dn-editor.dn-cat-question { border-left: 3.5px solid var(--dn-cat-question); }
+.dn-editor.dn-cat-general { border-left: 3.5px solid var(--dn-cat-general); }
 
 .dn-editor-top {
   display: flex;
@@ -919,20 +926,26 @@ button {
   gap: 4px;
 }
 
-.dn-action-btn, .dn-editor-font-toggle {
+.dn-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: 1px solid var(--dn-border);
   border-radius: 6px;
-  padding: 3px 8px;
   color: var(--dn-muted);
   background: var(--dn-surface);
-  font-size: 11px;
-  font-weight: 500;
+  cursor: pointer;
   transition: all 0.15s ease;
+  flex-shrink: 0;
 }
 
-.dn-action-btn:hover, .dn-editor-font-toggle:hover {
+.dn-action-btn:hover {
   background: var(--dn-bg);
   color: var(--dn-text);
+  border-color: var(--dn-border);
 }
 
 .dn-action-btn.active {
@@ -941,13 +954,10 @@ button {
   background: var(--dn-bg);
 }
 
-.dn-action-close {
-  font-weight: 600;
-}
-
-.dn-action-delete:hover {
-  border-color: #ef4444;
+.dn-action-btn.dn-action-delete:hover {
+  border-color: rgba(239, 68, 68, 0.4);
   color: #ef4444;
+  background: rgba(239, 68, 68, 0.08);
 }
 
 .dn-title {
