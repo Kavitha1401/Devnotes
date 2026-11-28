@@ -438,7 +438,7 @@ function isDarkPageSurface(node: Element | null) {
 
 function highlightStyle(shape: Highlight['shape'], color: string, darkSurface = false) {
   if (shape === 'none' || color === 'transparent') return 'background:transparent; color:inherit;'
-  if (shape === 'underline') return `background:transparent; color:inherit; text-decoration:underline wavy ${darkSurface ? `color-mix(in srgb, ${color} 55%, white)` : color}; text-decoration-thickness:2px; text-underline-offset:3px;`
+  if (shape === 'underline') return `background:transparent; color:inherit; text-decoration:underline ${darkSurface ? `color-mix(in srgb, ${color} 55%, white)` : color}; text-decoration-thickness:2px; text-underline-offset:3px;`
   if (shape === 'box') return `background:transparent; color:inherit; outline:1px solid ${color}; outline-offset:1px; border-radius:3px;`
   if (shape === 'bracket') return `background:transparent; color:inherit; border-left:2px solid ${color}; border-right:2px solid ${color}; padding:0 2px;`
   return darkSurface
