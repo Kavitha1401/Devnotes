@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyHighlights } from '../src/App'
 import { validateBackup } from '../src/storage/backup'
-import { cleanNoteBody, mergePages, normalizePageUrl, removeDeletedPages } from '../src/storage/core'
+import { cleanNoteBody, mergePages, migratePages, normalizePageUrl, removeDeletedPages } from '../src/storage/core'
 
 describe('page URLs', () => {
   it('drops fragments and tracking secrets and sorts meaningful parameters', () => {
@@ -86,5 +86,14 @@ describe('note body cleanup', () => {
   it('strips empty dummy link placeholders like [Link text](https://)', () => {
     expect(cleanNoteBody('reference: [Link text](https://) https://example.com'))
       .toBe('reference:  https://example.com')
+  })
+
+  it('preserves todo category across migratePages', () => {
+    const migrated = migratePages({
+      'https://example.com': [
+        { id: 't1', title: 'Checklist', body: '- [ ] task', category: 'todo', createdAt: 1, updatedAt: 1 },
+      ],
+    })
+    expect(migrated['https://example.com'][0].category).toBe('todo')
   })
 })

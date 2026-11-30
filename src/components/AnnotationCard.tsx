@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import type { Highlight, NoteCategory } from '../storage/types'
+import type { Collection, Highlight, NoteCategory } from '../storage/types'
 import { TeamsNoteEditor } from './TeamsNoteEditor'
 
 const CATEGORY_CONFIG: Record<NoteCategory, { label: string; color: string }> = {
@@ -22,12 +22,15 @@ export function AnnotationCard({
   category = 'general',
   pinned = false,
   tags = [],
+  collections = [],
+  collectionIds = [],
   editing,
   onChange,
   onTitleChange,
   onCategoryChange,
   onTogglePin,
   onTagsChange,
+  onCollectionIdsChange,
   onHoverChange,
   onEditingChange,
   onToggleTask,
@@ -47,12 +50,15 @@ export function AnnotationCard({
   category?: NoteCategory
   pinned?: boolean
   tags?: string[]
+  collections?: Collection[]
+  collectionIds?: string[]
   editing: boolean
   onChange: (text: string) => void
   onTitleChange?: (title: string) => void
   onCategoryChange?: (category: NoteCategory) => void
   onTogglePin?: () => void
   onTagsChange?: (tags: string[]) => void
+  onCollectionIdsChange?: (collectionIds: string[]) => void
   onHoverChange?: (hovering: boolean) => void
   onEditingChange: (editing: boolean) => void
   onToggleTask: (taskIndex: number, done: boolean) => void
@@ -95,11 +101,24 @@ export function AnnotationCard({
     prevEditingRef.current = editing
   }, [editing])
 
+  const commitPendingTag = () => {
+    const clean = tagDraft.replace(/^#+/, '').trim()
+    if (clean && onTagsChange && !tags.includes(clean)) {
+      onTagsChange([...tags, clean])
+    }
+    if (tagDraft) setTagDraft('')
+  }
+
   useEffect(() => {
     if (viewMode !== 'write') return
 
     const finishEditing = () => {
-      const hasContent = body.trim().length > 0 || localTitle.trim().length > 0
+      const cleanTag = tagDraft.replace(/^#+/, '').trim()
+      if (cleanTag && onTagsChange && !tags.includes(cleanTag)) {
+        onTagsChange([...tags, cleanTag])
+        setTagDraft('')
+      }
+      const hasContent = body.trim().length > 0 || localTitle.trim().length > 0 || Boolean(cleanTag) || tags.length > 0 || collectionIds.length > 0
       if (hasContent) {
         setViewMode('preview')
         onEditingChange(false)
@@ -132,7 +151,7 @@ export function AnnotationCard({
         document.removeEventListener('pointerdown', handleDocPointerDown)
       }
     }
-  }, [viewMode, body, localTitle, onEditingChange, onRemove])
+  }, [viewMode, body, localTitle, tagDraft, tags, collectionIds, onTagsChange, onEditingChange, onRemove])
 
   if (category !== prevCategory) {
     setPrevCategory(category)
@@ -449,22 +468,67 @@ export function AnnotationCard({
                 <input
                   type="text"
                   className="dn-card-tag-input"
-                  placeholder="+ tag"
+                  placeholder="+ Add tag..."
                   aria-label="Add tag"
                   value={tagDraft}
+                  onClick={(e) => e.stopPropagation()}
                   onChange={(e) => setTagDraft(e.target.value)}
+                  onBlur={commitPendingTag}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ',') {
                       e.preventDefault()
                       e.stopPropagation()
-                      const clean = tagDraft.replace(/^#+/, '').trim()
-                      if (clean && !tags.includes(clean)) {
-                        onTagsChange([...tags, clean])
-                      }
-                      setTagDraft('')
+                      commitPendingTag()
                     }
                   }}
                 />
+              )}
+            </div>
+          )}
+
+          {(collectionIds.length > 0 || (viewMode === 'write' && collections.length > 0 && onCollectionIdsChange)) && (
+            <div className="dn-card-collections">
+              {collectionIds.map((colId) => {
+                const col = collections.find((c) => c.id === colId)
+                if (!col) return null
+                return (
+                  <span key={col.id} className="dn-card-col-pill">
+                    <span>{col.name}</span>
+                    {viewMode === 'write' && onCollectionIdsChange && (
+                      <button
+                        type="button"
+                        className="dn-card-tag-remove"
+                        aria-label={`Remove from ${col.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onCollectionIdsChange(collectionIds.filter((id) => id !== col.id))
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                )
+              })}
+              {viewMode === 'write' && collections.length > 0 && onCollectionIdsChange && collections.some((c) => !collectionIds.includes(c.id)) && (
+                <select
+                  className="dn-card-col-select"
+                  aria-label="Add to collection"
+                  value=""
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    if (!val) return
+                    onCollectionIdsChange([...new Set([...collectionIds, val])])
+                  }}
+                >
+                  <option value="">+ Add to collection...</option>
+                  {collections
+                    .filter((c) => !collectionIds.includes(c.id))
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                </select>
               )}
             </div>
           )}

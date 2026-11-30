@@ -1450,13 +1450,14 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
   }
 
   const changeHighlightColor = (id: string, color: string) => {
-    const target = highlights.find((item) => item.id === id)
+    const target = highlightsRef.current.find((item) => item.id === id) || highlights.find((item) => item.id === id)
     if (!target) return
     const nextShape = (!target.shape || target.shape === 'none') ? 'marker' : target.shape
     highlightElements(id).forEach((mark) => {
       mark.style.cssText = `${highlightStyle(nextShape, color, isDarkPageSurface(mark.parentElement))} color:inherit;`
     })
     const nextHighlights = highlights.map((item) => item.id === id ? { ...item, color, shape: nextShape } : item)
+    highlightsRef.current = nextHighlights
     setHighlights(nextHighlights)
     void readHighlights().then((saved) => {
       saved[pageUrl] = nextHighlights
@@ -1465,7 +1466,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
   }
 
   const changeHighlightShape = (id: string, shape: Highlight['shape']) => {
-    const target = highlights.find((item) => item.id === id)
+    const target = highlightsRef.current.find((item) => item.id === id) || highlights.find((item) => item.id === id)
     if (!target) return
     const nextShape = (!shape || shape === 'none') ? 'marker' : shape
     const nextColor = (!target.color || target.color === 'transparent') ? settings.highlightColor : target.color
@@ -1473,6 +1474,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
       mark.style.cssText = `${highlightStyle(nextShape, nextColor, isDarkPageSurface(mark.parentElement))} color:inherit;`
     })
     const nextHighlights: Highlight[] = highlights.map((item) => item.id === id ? { ...item, shape: nextShape, color: nextColor } : item)
+    highlightsRef.current = nextHighlights
     setHighlights(nextHighlights)
     void readHighlights().then((saved) => {
       saved[pageUrl] = nextHighlights
@@ -1641,9 +1643,41 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
   }
 
   const setAnnotationTags = (item: Highlight, tags: string[]) => {
-    if (!item.noteId) return
-    const noteUrl = allNotes.find(({ note }) => note.id === item.noteId)?.url ?? pageUrl
-    persist({ ...pages, [noteUrl]: (pages[noteUrl] ?? []).map((note) => note.id === item.noteId ? { ...note, tags, updatedAt: Date.now() } : note) })
+    if (item.noteId) {
+      const noteUrl = allNotes.find(({ note }) => note.id === item.noteId)?.url ?? pageUrl
+      persist({ ...pages, [noteUrl]: (pages[noteUrl] ?? []).map((note) => note.id === item.noteId ? { ...note, tags, updatedAt: Date.now() } : note) })
+      return
+    }
+    if (tags.length === 0) return
+    const now = Date.now()
+    const note: Note = { id: crypto.randomUUID(), title: '', body: '', category: 'general', tags, collectionIds: [], pinned: false, favorite: false, archived: false, createdAt: now, updatedAt: now }
+    persist({ ...pages, [pageUrl]: [note, ...(pages[pageUrl] ?? [])] })
+    const nextHighlights = highlights.map((entry) => entry.id === item.id ? { ...entry, noteId: note.id } : entry)
+    highlightsRef.current = nextHighlights
+    setHighlights(nextHighlights)
+    void readHighlights().then((saved) => {
+      saved[pageUrl] = nextHighlights
+      return writeHighlights(saved)
+    })
+  }
+
+  const setAnnotationCollections = (item: Highlight, collectionIds: string[]) => {
+    if (item.noteId) {
+      const noteUrl = allNotes.find(({ note }) => note.id === item.noteId)?.url ?? pageUrl
+      persist({ ...pages, [noteUrl]: (pages[noteUrl] ?? []).map((note) => note.id === item.noteId ? { ...note, collectionIds, updatedAt: Date.now() } : note) })
+      return
+    }
+    if (collectionIds.length === 0) return
+    const now = Date.now()
+    const note: Note = { id: crypto.randomUUID(), title: '', body: '', category: 'general', tags: [], collectionIds, pinned: false, favorite: false, archived: false, createdAt: now, updatedAt: now }
+    persist({ ...pages, [pageUrl]: [note, ...(pages[pageUrl] ?? [])] })
+    const nextHighlights = highlights.map((entry) => entry.id === item.id ? { ...entry, noteId: note.id } : entry)
+    highlightsRef.current = nextHighlights
+    setHighlights(nextHighlights)
+    void readHighlights().then((saved) => {
+      saved[pageUrl] = nextHighlights
+      return writeHighlights(saved)
+    })
   }
 
   const setHighlightActive = (highlightId: string | undefined, active: boolean) => {
@@ -1761,6 +1795,25 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
   }
 
   const removeHighlight = (id: string) => {
+    const target = highlightsRef.current.find((item) => item.id === id) || highlights.find((item) => item.id === id)
+    if (target?.noteId) {
+      // Keep the anchor and inline note intact; only clear the visible highlight styling
+      highlightElements(id).forEach((mark) => {
+        mark.style.cssText = `${highlightStyle('none', 'transparent', isDarkPageSurface(mark.parentElement))} color:inherit;`
+      })
+      const nextHighlights: Highlight[] = highlights.map((item) =>
+        item.id === id ? { ...item, shape: 'none', color: 'transparent' } : item
+      )
+      highlightsRef.current = nextHighlights
+      setHighlights(nextHighlights)
+      void readHighlights().then((saved) => {
+        saved[pageUrl] = nextHighlights
+        return writeHighlights(saved)
+      })
+      setAnnotationLayoutTick((t) => t + 1)
+      return
+    }
+
     isApplyingRef.current = true
     highlightElements(id).forEach((mark) => {
       const parent = mark.parentNode
@@ -1902,6 +1955,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     wrapTextOffsets(nodes, start, end, item.id, item.color, item.shape)
     setOrphanedHighlights((items) => items.filter((id) => id !== item.id))
     const nextHighlights = [...highlights.filter((h) => !overlappingMarks.has(h.id)), item]
+    highlightsRef.current = nextHighlights
     setHighlights(nextHighlights)
     void readHighlights().then((saved) => {
       saved[pageUrl] = nextHighlights
@@ -2362,7 +2416,10 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
         >
           Note
         </button>
-        {selectionToolbar.highlightIds && selectionToolbar.highlightIds.length > 0 && (
+        {selectionToolbar.highlightIds && selectionToolbar.highlightIds.some((id) => {
+          const h = highlights.find((item) => item.id === id)
+          return h && (!h.noteId || (h.shape && h.shape !== 'none' && h.color !== 'transparent'))
+        }) && (
           <>
             <span className="dn-toolbar-divider" />
             <button
@@ -2425,6 +2482,8 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           category={note?.category}
           pinned={Boolean(note?.pinned)}
           tags={note?.tags ?? []}
+          collections={collections}
+          collectionIds={note?.collectionIds ?? []}
           editing={editingId === item.id}
           themeMode={effectiveTheme}
           onChange={(text) => setAnnotationText(item, text)}
@@ -2432,6 +2491,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           onCategoryChange={(cat) => setAnnotationCategory(item, cat)}
           onTogglePin={() => toggleAnnotationPin(item)}
           onTagsChange={(nextTags) => setAnnotationTags(item, nextTags)}
+          onCollectionIdsChange={(nextIds) => setAnnotationCollections(item, nextIds)}
           onHoverChange={(hovering) => setHighlightActive(item.id, hovering)}
           onEditingChange={(on) => setEditing(item.id, on)}
           onToggleTask={(index, done) => { if (note) toggleInlineTask(note.id, index, done) }}

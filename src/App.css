@@ -3260,14 +3260,20 @@ button {
 }
 
 .dn-card-tag-input {
-  border: 0;
+  border: 1px dashed var(--dn-border);
+  border-radius: 10px;
   background: transparent;
   color: var(--dn-text);
   font-size: 10.5px;
-  min-width: 48px;
-  max-width: 90px;
-  padding: 1px 4px;
+  min-width: 78px;
+  flex: 1 1 78px;
+  padding: 2px 7px;
   outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.dn-card-tag-input:focus {
+  border-color: var(--dn-accent);
 }
 
 .dn-card-tag-input::placeholder {
@@ -3372,6 +3378,38 @@ button {
   white-space: pre-wrap;
   word-break: break-word;
   overflow-x: hidden;
+}
+
+/* Inline card collections */
+.dn-card-collections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.dn-card-col-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--dn-accent);
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  border-radius: 10px;
+  padding: 1px 6px;
+}
+
+.dn-card-col-select {
+  border: 1px dashed var(--dn-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dn-muted);
+  font-size: 10px;
+  padding: 2px 6px;
+  cursor: pointer;
+  outline: none;
 }
 
 /* Quick category filter pills */
