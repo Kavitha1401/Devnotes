@@ -1066,14 +1066,21 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
 
   const updateSelected = (patch: Partial<Note>) => {
     if (!selected) return
+    const now = new Date().getTime()
     const history = selected.history ?? []
     const lastRevision = history[history.length - 1]
     const bodyChanged = 'body' in patch && patch.body !== selected.body
-    const shouldSnapshot = bodyChanged && (!lastRevision || Date.now() - lastRevision.savedAt > 30_000)
+    const shouldSnapshot = bodyChanged && (!lastRevision || now - lastRevision.savedAt > 30_000)
     const nextCategory: NoteCategory = patch.category ?? selected.category ?? 'general'
-    const updated: Note = { ...selected, ...patch, category: nextCategory, updatedAt: Date.now() }
-    if (shouldSnapshot) {
-      updated.history = [...history, { id: crypto.randomUUID(), title: selected.title, body: selected.body, savedAt: Date.now() }].slice(-settings.historyDepth)
+    const nextHistory = shouldSnapshot
+      ? [...history, { id: crypto.randomUUID(), title: selected.title, body: selected.body, savedAt: now }].slice(-settings.historyDepth)
+      : selected.history
+    const updated: Note = {
+      ...selected,
+      ...patch,
+      category: nextCategory,
+      updatedAt: now,
+      ...(nextHistory ? { history: nextHistory } : {}),
     }
     persist({ ...pages, [selectedPageUrl]: selectedNotes.map((note) => note.id === selected.id ? updated : note) })
   }
@@ -1090,14 +1097,15 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     const noteToDelete = currentNotes.find((n) => n.id === targetId) || allNotes.find(({ note }) => note.id === targetId)?.note
     if (!noteToDelete) return
 
+    const now = new Date().getTime()
     const remaining = currentNotes.filter((n) => n.id !== targetId)
     const nextPages = { ...pages, [targetUrl]: remaining }
     persist(nextPages)
 
-    const nextTrash = boundedTrash([...trash, { note: noteToDelete, url: targetUrl, deletedAt: Date.now() }], settings.trashRetentionDays)
+    const nextTrash = boundedTrash([...trash, { note: noteToDelete, url: targetUrl, deletedAt: now }], settings.trashRetentionDays)
     setTrash(nextTrash)
     void writeTrash(nextTrash, settings.trashRetentionDays)
-    setDeletedNotes((items) => ({ ...items, [targetId]: Date.now() }))
+    setDeletedNotes((items) => ({ ...items, [targetId]: now }))
 
     void readHighlights().then((allHighlights) => {
       let changed = false
@@ -2752,6 +2760,32 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
       )}
       {addingCollection && <form className="dn-new-collection" onSubmit={(event) => { event.preventDefault(); saveCollection() }}><input autoFocus aria-label="Collection name" placeholder="Collection name..." value={collectionDraft} onChange={(event) => setCollectionDraft(event.target.value)} /><button type="submit">Create</button><button type="button" onClick={() => { setAddingCollection(false); setCollectionDraft('') }}>Cancel</button></form>}
       <label className="dn-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.8" /><path d="m13.2 13.2 4 4" /></svg><input ref={searchRef} value={query} onChange={(event) => { setQuery(event.target.value); setLibraryOpen(true); setShowAllNotes(true) }} placeholder="Search notes" /><kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd></label>
+      {!showTrash && (
+        <div className="dn-cat-filter-row" role="group" aria-label="Filter by note type">
+          {([
+            ['all', 'All', undefined],
+            ['general', 'Note', CATEGORY_COLORS.general],
+            ['todo', 'To-do', CATEGORY_COLORS.todo],
+            ['idea', 'Idea', CATEGORY_COLORS.idea],
+            ['remember', 'Remember', CATEGORY_COLORS.remember],
+            ['question', 'Question', CATEGORY_COLORS.question],
+          ] as const).map(([catKey, label, dotColor]) => {
+            const active = categoryFilter === catKey
+            return (
+              <button
+                key={catKey}
+                type="button"
+                className={`dn-cat-filter-pill ${active ? 'is-active' : ''}`}
+                onClick={() => setCategoryFilter(catKey)}
+                aria-pressed={active}
+              >
+                {dotColor && <span className="dn-cat-dot" style={{ backgroundColor: dotColor }} />}
+                <span>{label}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
       {statusMessage && <div className="dn-import-status" role="status">{statusMessage}<button aria-label="Dismiss message" onClick={() => setStatusMessage('')}>×</button></div>}
       {!showAllNotes && !showTrash && orphanedHighlights.length > 0 && (
         <div className="dn-orphan-banner" role="region" aria-label="Unanchored highlights">

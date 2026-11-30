@@ -19,6 +19,12 @@ type CodeSegment = {
 
 type NoteSegment = TextSegment | CodeSegment
 
+let segmentUid = 0
+function nextSegmentId(prefix: string): string {
+  segmentUid += 1
+  return `${prefix}-u${segmentUid}`
+}
+
 function parseNoteSegments(body: string): NoteSegment[] {
   const lines = body.split('\n')
   const segments: NoteSegment[] = []
@@ -184,13 +190,14 @@ function CodeBlockWidget({
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [copied, setCopied] = useState(false)
+  const [wrapped, setWrapped] = useState(false)
 
   useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el) return
     el.style.height = '0px'
     el.style.height = `${Math.max(64, el.scrollHeight)}px`
-  }, [segment.code])
+  }, [segment.code, wrapped])
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -240,6 +247,19 @@ function CodeBlockWidget({
         <div className="dn-teams-code-header-right">
           <button
             type="button"
+            className={`dn-teams-code-btn ${wrapped ? 'is-active' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              setWrapped((w) => !w)
+            }}
+            title={wrapped ? 'Disable word wrap' : 'Enable word wrap'}
+            aria-label="Toggle word wrap"
+            aria-pressed={wrapped}
+          >
+            Wrap
+          </button>
+          <button
+            type="button"
             className={`dn-teams-code-btn ${copied ? 'copied' : ''}`}
             onClick={handleCopy}
             title="Copy code to clipboard"
@@ -260,7 +280,7 @@ function CodeBlockWidget({
       </div>
       <textarea
         ref={textareaRef}
-        className="dn-teams-code-textarea"
+        className={`dn-teams-code-textarea ${wrapped ? 'is-wrapped' : ''}`}
         value={segment.code}
         placeholder="Write or paste code here..."
         spellCheck={false}
@@ -407,8 +427,8 @@ export function TeamsNoteEditor({
 
     if (cmdId === 'code') {
       const idx = segments.findIndex((s) => s.id === segId)
-      const newCodeSeg: CodeSegment = { id: `code-${Date.now()}`, type: 'code', lang: defaultLang, code: '' }
-      const newTextSeg: TextSegment = { id: `text-${Date.now() + 1}`, type: 'text', text: '' }
+      const newCodeSeg: CodeSegment = { id: nextSegmentId('code'), type: 'code', lang: defaultLang, code: '' }
+      const newTextSeg: TextSegment = { id: nextSegmentId('text'), type: 'text', text: '' }
       const updated = segments.map((seg) => (seg.id === segId && seg.type === 'text' ? { ...seg, text: stripSlashLine(seg.text) } : seg))
       if (idx !== -1) {
         updated.splice(idx + 1, 0, newCodeSeg, newTextSeg)
@@ -482,7 +502,7 @@ export function TeamsNoteEditor({
   const handleRemoveCode = (id: string) => {
     const next = segments.filter((seg) => seg.id !== id)
     if (!next.some((seg) => seg.type === 'text')) {
-      next.push({ id: `text-${Date.now()}`, type: 'text', text: '' })
+      next.push({ id: nextSegmentId('text'), type: 'text', text: '' })
     }
     triggerChange(next)
   }
@@ -490,13 +510,13 @@ export function TeamsNoteEditor({
   const handleAddCodeBlock = (e: React.MouseEvent) => {
     e.stopPropagation()
     const newCodeSeg: CodeSegment = {
-      id: `code-${Date.now()}`,
+      id: nextSegmentId('code'),
       type: 'code',
       lang: defaultLang,
       code: '',
     }
     const newTextSeg: TextSegment = {
-      id: `text-${Date.now() + 1}`,
+      id: nextSegmentId('text'),
       type: 'text',
       text: '',
     }
@@ -566,7 +586,7 @@ export function TeamsNoteEditor({
     e.stopPropagation()
     const targetId = activeTextId || segments.find((s) => s.type === 'text')?.id
     if (!targetId) {
-      triggerChange([...segments, { id: `text-${Date.now()}`, type: 'text', text: '- [ ] ' }])
+      triggerChange([...segments, { id: nextSegmentId('text'), type: 'text', text: '- [ ] ' }])
       return
     }
     const next = segments.map((seg) => {

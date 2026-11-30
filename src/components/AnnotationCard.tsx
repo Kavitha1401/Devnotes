@@ -163,7 +163,7 @@ export function AnnotationCard({
 
   useEffect(() => {
     const el = cardRef.current
-    if (!el || !onResize || typeof ResizeObserver === 'undefined') return
+    if (!el || !onResize || collapsed || typeof ResizeObserver === 'undefined') return
 
     let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -200,7 +200,7 @@ export function AnnotationCard({
       if (debounceTimer) clearTimeout(debounceTimer)
       observer.disconnect()
     }
-  }, [onResize])
+  }, [onResize, collapsed])
 
   const style = {
     left: x,
@@ -383,7 +383,7 @@ export function AnnotationCard({
           {localTitle.trim() || body.trim().split('\n')[0] || 'Empty note'}
         </div>
       ) : (
-        <>
+        <div className="dn-card-scroll-body">
           {viewMode === 'write' ? (
             <div className="dn-card-title-wrap">
               <input
@@ -468,7 +468,7 @@ export function AnnotationCard({
               )}
             </div>
           )}
-        </>
+        </div>
       )}
     </section>
   )

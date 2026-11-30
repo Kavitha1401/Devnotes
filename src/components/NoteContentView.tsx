@@ -78,6 +78,7 @@ function highlightCode(code: string) {
 
 function CodeSnippetBlock({ code, lang }: { code: string; lang?: string }) {
   const [copied, setCopied] = useState(false)
+  const [wrapped, setWrapped] = useState(false)
   const cleanedCode = code.replace(/^\s*\/\/\s*(?:Write or paste code snippet here|Code snippet)\s*\n?/im, '')
 
   const handleCopy = (e: React.MouseEvent) => {
@@ -92,17 +93,32 @@ function CodeSnippetBlock({ code, lang }: { code: string; lang?: string }) {
     <div className="dn-code-container">
       <div className="dn-code-header">
         <span className="dn-code-lang">{lang || 'code'}</span>
-        <button
-          type="button"
-          className={`dn-code-copy-btn ${copied ? 'copied' : ''}`}
-          onClick={handleCopy}
-          title="Copy code to clipboard"
-          aria-label="Copy code to clipboard"
-        >
-          {copied ? 'Copied!' : 'Copy'}
-        </button>
+        <div className="dn-code-header-actions">
+          <button
+            type="button"
+            className={`dn-code-copy-btn ${wrapped ? 'is-active' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              setWrapped((w) => !w)
+            }}
+            title={wrapped ? 'Disable word wrap' : 'Enable word wrap'}
+            aria-label="Toggle word wrap"
+            aria-pressed={wrapped}
+          >
+            Wrap
+          </button>
+          <button
+            type="button"
+            className={`dn-code-copy-btn ${copied ? 'copied' : ''}`}
+            onClick={handleCopy}
+            title="Copy code to clipboard"
+            aria-label="Copy code to clipboard"
+          >
+            {copied ? 'Copied!' : 'Copy'}
+          </button>
+        </div>
       </div>
-      <pre className="dn-code-block"><code>{highlightCode(cleanedCode)}</code></pre>
+      <pre className={`dn-code-block ${wrapped ? 'is-wrapped' : ''}`}><code>{highlightCode(cleanedCode)}</code></pre>
     </div>
   )
 }

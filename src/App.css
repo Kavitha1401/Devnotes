@@ -3334,6 +3334,81 @@ button {
   background: rgba(245, 158, 11, 0.15);
 }
 
+/* Sticky card header & scrollable body */
+.dn-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.dn-card-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+/* Word-wrap support in code blocks */
+.dn-code-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dn-teams-code-btn.is-active,
+.dn-code-copy-btn.is-active {
+  background: rgba(99, 102, 241, 0.18);
+  color: var(--dn-accent);
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+.dn-teams-code-textarea.is-wrapped {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: hidden;
+}
+
+.dn-code-block.is-wrapped,
+.dn-code-block.is-wrapped code {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: hidden;
+}
+
+/* Quick category filter pills */
+.dn-cat-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 12px 2px;
+}
+
+.dn-cat-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--dn-border);
+  background: transparent;
+  color: var(--dn-muted);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.dn-cat-filter-pill:hover {
+  color: var(--dn-text);
+  border-color: var(--dn-muted);
+}
+
+.dn-cat-filter-pill.is-active {
+  background: var(--dn-surface-2);
+  color: var(--dn-text);
+  border-color: var(--dn-accent);
+  font-weight: 600;
+}
+
 /* Print styling */
 @media print {
   :host,
