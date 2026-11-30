@@ -30,6 +30,35 @@ describe('backup validation', () => {
     expect(validateBackup({ format: 'devnotes-backup', version: 1, pages: { 'https://example.com': [] } })).not.toBeNull()
     expect(validateBackup({ format: 'devnotes-backup', version: 1, pages: { 'javascript:alert(1)': [] } })).toBeNull()
   })
+
+  it('preserves custom note width and height on placement and highlight', () => {
+    const backup = validateBackup({
+      format: 'devnotes-backup',
+      version: 1,
+      pages: { 'https://example.com': [] },
+      highlights: {
+        'https://example.com': [
+          {
+            id: 'h1',
+            text: 'test',
+            prefix: '',
+            suffix: '',
+            color: '#f6e58d',
+            createdAt: 100,
+            width: 380,
+            height: 220,
+            placement: { side: 'right', dx: 50, dy: 10, manual: true, width: 380, height: 220 },
+          },
+        ],
+      },
+    })
+    expect(backup).not.toBeNull()
+    const hl = backup?.highlights['https://example.com'][0]
+    expect(hl?.width).toBe(380)
+    expect(hl?.height).toBe(220)
+    expect(hl?.placement?.width).toBe(380)
+    expect(hl?.placement?.height).toBe(220)
+  })
 })
 
 describe('highlight anchoring', () => {
@@ -52,5 +81,10 @@ describe('note body cleanup', () => {
   it('hides quoted selection and legacy source lines while keeping user text', () => {
     expect(cleanNoteBody('My thought\n> selected passage\nSource: https://example.com\n— [Open passage](https://example.com)'))
       .toBe('My thought')
+  })
+
+  it('strips empty dummy link placeholders like [Link text](https://)', () => {
+    expect(cleanNoteBody('reference: [Link text](https://) https://example.com'))
+      .toBe('reference:  https://example.com')
   })
 })

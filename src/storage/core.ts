@@ -61,5 +61,7 @@ export function removeDeletedPages<T extends { id: string }>(pages: Record<strin
 
 export function cleanNoteBody(body: string): string {
   const legacyLine = /^\s*(?:>\s|Source:|\u2014\s*\[|\u00e2\u20ac\u201d\s*\[)/i
-  return body.split('\n').filter((line) => !legacyLine.test(line)).join('\n').replace(/\n{3,}/g, '\n\n')
+  let cleaned = body.split('\n').filter((line) => !legacyLine.test(line)).join('\n')
+  cleaned = cleaned.replace(/\[(?:Link text|Link title|)\]\(https?:\/\/\)/gi, '')
+  return cleaned.replace(/\n{3,}/g, '\n\n')
 }

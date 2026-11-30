@@ -28,7 +28,14 @@ export function validateBackup(value: unknown): BackupFile | null {
       if (!/^https?:$/.test(new URL(normalizedUrl).protocol)) return null
       normalizedHighlights[normalizedUrl] = (items as Highlight[]).filter((item) => item.text.length > 0 && item.text.length <= 5_000).map((item) => {
         const placement: NotePlacement = item.placement && typeof item.placement.dx === 'number' && typeof item.placement.dy === 'number'
-          ? { side: item.placement.side === 'left' ? 'left' : 'right', dx: Math.round(item.placement.dx), dy: Math.round(item.placement.dy), manual: Boolean(item.placement.manual) }
+          ? {
+              side: item.placement.side === 'left' ? 'left' : 'right',
+              dx: Math.round(item.placement.dx),
+              dy: Math.round(item.placement.dy),
+              manual: Boolean(item.placement.manual),
+              width: typeof item.placement.width === 'number' ? Math.round(item.placement.width) : undefined,
+              height: typeof item.placement.height === 'number' ? Math.round(item.placement.height) : undefined,
+            }
           : { side: 'right', dx: 24, dy: 0 }
         return {
           ...item,
@@ -36,6 +43,8 @@ export function validateBackup(value: unknown): BackupFile | null {
           shape: ['marker', 'underline', 'box', 'bracket', 'none'].includes(item.shape ?? '') ? item.shape : 'marker',
           display: item.display === 'sticky' ? 'sticky' : 'inline',
           placement,
+          width: typeof item.width === 'number' ? Math.round(item.width) : placement.width,
+          height: typeof item.height === 'number' ? Math.round(item.height) : placement.height,
           status: item.status === 'orphan' ? 'orphan' : 'attached',
           stickyX: undefined,
           stickyY: undefined,

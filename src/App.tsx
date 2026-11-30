@@ -6,7 +6,7 @@ import type { Collection, Highlight, Note, NoteCategory, NotePlacement, PageMeta
 import { findBestAnchor } from './highlights/anchor'
 import { TagInput } from './components/TagInput'
 import { AnnotationCard } from './components/AnnotationCard'
-import { TodoEditor } from './components/TodoEditor'
+import { TeamsNoteEditor } from './components/TeamsNoteEditor'
 import { useSystemTheme } from './hooks/useSystemTheme'
 
 type AnnotationPlacement = { item: Highlight; index: number; side: 'left' | 'right' | 'marker'; x: number; y: number; anchorX: number; anchorY: number; rect: { left: number; top: number; right: number; bottom: number; width: number; height: number }; note?: Note }
@@ -20,6 +20,14 @@ const PAGEMETA_KEY = 'devnotes-pagemeta'
 const SCHEMA_VERSION_KEY = 'devnotes-schema-version'
 const CURRENT_SCHEMA_VERSION = 1
 const isIncognitoContext = () => typeof chrome !== 'undefined' && Boolean(chrome.extension?.inIncognitoContext)
+
+const CATEGORY_COLORS: Record<NoteCategory, string> = {
+  general: '#64748b',
+  todo: '#10b981',
+  idea: '#f59e0b',
+  remember: '#6366f1',
+  question: '#ec4899',
+}
 
 const NOTE_TEMPLATES: Record<string, { title: string; body: string; category?: NoteCategory }> = {
   'To-do list': {
@@ -42,6 +50,11 @@ const NOTE_TEMPLATES: Record<string, { title: string; body: string; category?: N
     category: 'general',
     body: 'Summary\n• \n\nSteps to Reproduce\n1. \n2. \n3. \n\nExpected Behavior\n• \n\nActual Behavior\n• \n',
   },
+  'Code snippet': {
+    title: 'Code Snippet',
+    category: 'general',
+    body: '```javascript\n// Paste or write your code snippet here\nfunction example() {\n  return true\n}\n```\n\nNotes & Context:\n• ',
+  },
   'Research': {
     title: 'Research Summary',
     category: 'idea',
@@ -59,9 +72,9 @@ function stripMarkdownForUI(text: string): string {
 }
 
 function getNoteCategory(note: Note): NoteCategory {
-  if (note.category && note.category !== 'general') return note.category
+  if (note.category) return note.category
   if (/(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(note.body)) return 'todo'
-  return note.category || 'general'
+  return 'general'
 }
 
 function cleanDisplayTitle(note: Note): string {
@@ -208,7 +221,14 @@ function normalizeHighlights(value: unknown): Record<string, Highlight[]> {
           .filter((item): item is Highlight => isRecord(item) && typeof item.id === 'string' && typeof item.text === 'string' && typeof item.prefix === 'string' && typeof item.suffix === 'string' && typeof item.color === 'string' && item.text.length <= 5_000)
           .map((item) => {
             const placement: NotePlacement = item.placement && typeof item.placement.dx === 'number' && typeof item.placement.dy === 'number'
-              ? { side: item.placement.side === 'left' ? 'left' : 'right', dx: Math.round(item.placement.dx), dy: Math.round(item.placement.dy), manual: Boolean(item.placement.manual) }
+              ? {
+                  side: item.placement.side === 'left' ? 'left' : 'right',
+                  dx: Math.round(item.placement.dx),
+                  dy: Math.round(item.placement.dy),
+                  manual: Boolean(item.placement.manual),
+                  width: typeof item.placement.width === 'number' ? Math.round(item.placement.width) : undefined,
+                  height: typeof item.placement.height === 'number' ? Math.round(item.placement.height) : undefined,
+                }
               : { side: 'right', dx: 24, dy: 0 }
             return {
               ...item,
@@ -216,6 +236,8 @@ function normalizeHighlights(value: unknown): Record<string, Highlight[]> {
               shape: ['marker', 'underline', 'box', 'bracket', 'none'].includes(item.shape ?? '') ? item.shape : 'marker',
               display: item.display === 'sticky' ? 'sticky' : 'inline',
               placement,
+              width: typeof item.width === 'number' ? Math.round(item.width) : placement.width,
+              height: typeof item.height === 'number' ? Math.round(item.height) : placement.height,
               status: item.status === 'orphan' ? 'orphan' : 'attached',
               stickyX: undefined,
               stickyY: undefined,
@@ -658,7 +680,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     }
   }, [hidePageAnnotations])
   const [annotationLayoutTick, setAnnotationLayoutTick] = useState(0)
-  const [, setOrphanedHighlights] = useState<string[]>([])
+  const [orphanedHighlights, setOrphanedHighlights] = useState<string[]>([])
   const [highlightsForUrl, setHighlightsForUrl] = useState('')
   const highlightsRef = useRef(highlights)
   const isApplyingRef = useRef(false)
@@ -678,6 +700,9 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
   const [bulkNewCollectionName, setBulkNewCollectionName] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedPageUrl, setSelectedPageUrl] = useState(pageUrl)
+  const [catMenuOpen, setCatMenuOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const catMenuRef = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
@@ -701,6 +726,17 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
   const effectiveTheme = settings.theme === 'system' ? (darkTheme ? 'dark' : 'light') : settings.theme
 
   useEffect(() => { highlightsRef.current = highlights }, [highlights])
+
+  useEffect(() => {
+    if (!catMenuOpen) return
+    const handleClickOutside = (e: MouseEvent) => {
+      if (catMenuRef.current && !catMenuRef.current.contains(e.target as Node)) {
+        setCatMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [catMenuOpen])
 
   useEffect(() => {
     if (!pageMetaReady || !pageMetaDirtyRef.current) return
@@ -1034,10 +1070,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     const lastRevision = history[history.length - 1]
     const bodyChanged = 'body' in patch && patch.body !== selected.body
     const shouldSnapshot = bodyChanged && (!lastRevision || Date.now() - lastRevision.savedAt > 30_000)
-    const nextBody = 'body' in patch ? patch.body! : selected.body
-    const hasTasks = /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(nextBody)
-    const currentCat = getNoteCategory(selected)
-    const nextCategory: NoteCategory = patch.category ?? (hasTasks ? 'todo' : currentCat)
+    const nextCategory: NoteCategory = patch.category ?? selected.category ?? 'general'
     const updated: Note = { ...selected, ...patch, category: nextCategory, updatedAt: Date.now() }
     if (shouldSnapshot) {
       updated.history = [...history, { id: crypto.randomUUID(), title: selected.title, body: selected.body, savedAt: Date.now() }].slice(-settings.historyDepth)
@@ -1073,12 +1106,16 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
         if (updated.length !== allHighlights[url].length) { allHighlights[url] = updated; changed = true }
       }
       if (changed) void writeHighlights(allHighlights)
-      if (targetUrl === pageUrl) {
+      // Remove marks from DOM regardless of which URL the note belongs to — highlights on the
+      // current page that pointed to this note should not remain visible.
+      const orphanIds = new Set(highlights.filter((item) => item.noteId === targetId).map((item) => item.id))
+      if (orphanIds.size > 0) {
         highlightElements().forEach((mark) => {
-          if (highlights.find((item) => item.noteId === targetId)?.id === mark.dataset.devnotesHighlight) {
+          if (mark.dataset.devnotesHighlight && orphanIds.has(mark.dataset.devnotesHighlight)) {
             mark.replaceWith(...Array.from(mark.childNodes))
           }
         })
+        highlightsRef.current = highlightsRef.current.filter((item) => item.noteId !== targetId)
         setHighlights((items) => items.filter((item) => item.noteId !== targetId))
       }
     })
@@ -1287,7 +1324,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     let style = document.getElementById('devnotes-annotation-page-style') as HTMLStyleElement | null
     const owned = !style
     if (!style) { style = document.createElement('style'); style.id = 'devnotes-annotation-page-style'; document.documentElement.appendChild(style) }
-    style.textContent = `mark[data-devnotes-highlight]{cursor:pointer; transition:filter .12s;} mark[data-devnotes-highlight]:hover{filter:brightness(0.92);} .dn-hide-annotations mark[data-devnotes-highlight]{background:transparent !important; color:inherit !important; text-decoration:none !important; outline:none !important; border:none !important; box-shadow:none !important; cursor:auto !important; pointer-events:none !important;} .dn-hide-annotations .dn-page-layer{display:none !important;}`
+    style.textContent = `mark[data-devnotes-highlight]{cursor:pointer; transition:filter .12s, background .15s, outline .15s;} mark[data-devnotes-highlight]:hover{filter:brightness(0.92);} mark[data-devnotes-highlight][data-dn-active="true"]{background:rgba(99,102,241,0.22) !important; outline:2px solid rgba(99,102,241,0.75) !important; outline-offset:2px; border-radius:3px;} .dn-hide-annotations mark[data-devnotes-highlight]{background:transparent !important; color:inherit !important; text-decoration:none !important; outline:none !important; border:none !important; box-shadow:none !important; cursor:auto !important; pointer-events:none !important;} .dn-hide-annotations .dn-page-layer{display:none !important;}`
     return () => { clearPageHighlights(); if (owned) style?.remove() }
   }, [])
 
@@ -1457,9 +1494,40 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
       if (item.id !== id) return item
       return {
         ...item,
-        placement: { side, dx, dy, manual: true },
+        placement: {
+          side,
+          dx,
+          dy,
+          manual: true,
+          width: item.placement?.width ?? item.width,
+          height: item.placement?.height ?? item.height,
+        },
         stickyX: undefined,
         stickyY: undefined,
+      }
+    })
+    setHighlights(nextHighlights)
+    void readHighlights().then((saved) => {
+      saved[pageUrl] = nextHighlights
+      return writeHighlights(saved)
+    })
+  }
+
+  const resizeNote = (id: string, width: number, height: number) => {
+    const clampedW = Math.round(Math.min(800, Math.max(180, width)))
+    const clampedH = Math.round(Math.min(800, Math.max(70, height)))
+    const nextHighlights = highlights.map((item) => {
+      if (item.id !== id) return item
+      const prevPlacement = item.placement ?? { side: 'right' as const, dx: 24, dy: 0 }
+      return {
+        ...item,
+        width: clampedW,
+        height: clampedH,
+        placement: {
+          ...prevPlacement,
+          width: clampedW,
+          height: clampedH,
+        },
       }
     })
     setHighlights(nextHighlights)
@@ -1479,6 +1547,36 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
   }
 
   // The note is created lazily, on the first character typed, so an untouched card never leaves an empty note behind.
+  const setAnnotationTitle = (item: Highlight, newTitle: string) => {
+    if (item.noteId) {
+      const noteUrl = allNotes.find(({ note }) => note.id === item.noteId)?.url ?? pageUrl
+      persist({
+        ...pages,
+        [noteUrl]: (pages[noteUrl] ?? []).map((note) =>
+          note.id === item.noteId
+            ? {
+                ...note,
+                title: newTitle,
+                updatedAt: Date.now(),
+              }
+            : note
+        ),
+      })
+      return
+    }
+    if (!newTitle.trim()) return
+    const now = Date.now()
+    const note: Note = { id: crypto.randomUUID(), title: newTitle, body: '', category: 'general', tags: [], collectionIds: [], pinned: false, favorite: false, archived: false, createdAt: now, updatedAt: now }
+    persist({ ...pages, [pageUrl]: [note, ...(pages[pageUrl] ?? [])] })
+    const nextHighlights = highlights.map((entry) => entry.id === item.id ? { ...entry, noteId: note.id } : entry)
+    highlightsRef.current = nextHighlights
+    setHighlights(nextHighlights)
+    void readHighlights().then((saved) => {
+      saved[pageUrl] = nextHighlights
+      return writeHighlights(saved)
+    })
+  }
+
   const setAnnotationText = (item: Highlight, text: string) => {
     const isTodo = /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(text)
     if (item.noteId) {
@@ -1490,7 +1588,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
             ? {
                 ...note,
                 body: text,
-                category: isTodo && (!note.category || note.category === 'general') ? 'todo' : note.category,
+                category: note.category ?? (isTodo ? 'todo' : 'general'),
                 updatedAt: Date.now(),
               }
             : note
@@ -1526,6 +1624,71 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
         return writeHighlights(saved)
       })
     }
+  }
+
+  const toggleAnnotationPin = (item: Highlight) => {
+    if (!item.noteId) return
+    const noteUrl = allNotes.find(({ note }) => note.id === item.noteId)?.url ?? pageUrl
+    persist({ ...pages, [noteUrl]: (pages[noteUrl] ?? []).map((note) => note.id === item.noteId ? { ...note, pinned: !note.pinned, updatedAt: Date.now() } : note) })
+  }
+
+  const setAnnotationTags = (item: Highlight, tags: string[]) => {
+    if (!item.noteId) return
+    const noteUrl = allNotes.find(({ note }) => note.id === item.noteId)?.url ?? pageUrl
+    persist({ ...pages, [noteUrl]: (pages[noteUrl] ?? []).map((note) => note.id === item.noteId ? { ...note, tags, updatedAt: Date.now() } : note) })
+  }
+
+  const setHighlightActive = (highlightId: string | undefined, active: boolean) => {
+    if (!highlightId) return
+    highlightElements(highlightId).forEach((mark) => {
+      if (active) mark.setAttribute('data-dn-active', 'true')
+      else mark.removeAttribute('data-dn-active')
+    })
+  }
+
+  const scrollToHighlightByNoteId = (noteId: string) => {
+    const match = highlights.find((h) => h.noteId === noteId)
+    if (!match) return
+    const mark = highlightElements(match.id)[0]
+    if (!mark) return
+    mark.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setHighlightActive(match.id, true)
+    window.setTimeout(() => setHighlightActive(match.id, false), 1500)
+  }
+
+  const reanchorHighlight = (highlightId: string) => {
+    const selection = window.getSelection()
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !selection.toString().trim()) {
+      setStatusMessage('Select text on the page first, then click Re-attach.')
+      return
+    }
+    const target = highlights.find((h) => h.id === highlightId)
+    if (!target) return
+    const range = selection.getRangeAt(0)
+    const currentNodes = pageTextNodes()
+    const currentPageText = currentNodes.map((node) => node.textContent ?? '').join('')
+    let start = pageTextOffset(currentNodes, range.startContainer, range.startOffset)
+    let end = pageTextOffset(currentNodes, range.endContainer, range.endOffset)
+    const selectedText = currentPageText.slice(start, end)
+    const text = selectedText.trim()
+    if (!text) return
+    start += selectedText.length - selectedText.trimStart().length
+    end = start + text.length
+    const prefix = currentPageText.slice(Math.max(0, start - 80), start)
+    const suffix = currentPageText.slice(end, Math.min(currentPageText.length, end + 80))
+
+    wrapTextOffsets(currentNodes, start, end, target.id, target.color, target.shape)
+    const nextHighlights = highlights.map((h) => h.id === highlightId ? { ...h, text, prefix, suffix, status: 'attached' as const } : h)
+    highlightsRef.current = nextHighlights
+    setHighlights(nextHighlights)
+    setOrphanedHighlights((ids) => ids.filter((id) => id !== highlightId))
+    void readHighlights().then((saved) => {
+      saved[pageUrl] = nextHighlights
+      return writeHighlights(saved)
+    })
+    selection.removeAllRanges()
+    setAnnotationLayoutTick((t) => t + 1)
+    setStatusMessage('Re-attached note to selected text.')
   }
 
   const toggleInlineTask = (noteId: string, lineIndex: number, done: boolean) => {
@@ -1572,19 +1735,10 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
       mark.remove()
       parent.normalize()
     })
-    const target = highlights.find((item) => item.id === id)
+    const target = highlightsRef.current.find((item) => item.id === id) || highlights.find((item) => item.id === id)
     if (target?.noteId) {
       const noteUrl = allNotes.find(({ note }) => note.id === target.noteId)?.url ?? pageUrl
-      const noteObj = (pages[noteUrl] ?? []).find((note) => note.id === target.noteId)
-      if (noteObj) {
-        const nextTrash = boundedTrash([...trash, { note: noteObj, url: noteUrl, deletedAt: Date.now() }], settings.trashRetentionDays)
-        setTrash(nextTrash)
-        void writeTrash(nextTrash, settings.trashRetentionDays)
-      }
-      persist({
-        ...pages,
-        [noteUrl]: (pages[noteUrl] ?? []).filter((note) => note.id !== target.noteId),
-      })
+      deleteNote(target.noteId, noteUrl)
     }
     const nextHighlights = highlightsRef.current.filter((item) => item.id !== id)
     highlightsRef.current = nextHighlights
@@ -1676,11 +1830,6 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
         // ignore
       }
     })
-    for (const h of highlights) {
-      if (h.text && (h.text === text || text.includes(h.text) || h.text.includes(text))) {
-        overlappingMarks.add(h.id)
-      }
-    }
 
     let inheritedNoteId: string | undefined
     if (overlappingMarks.size > 0) {
@@ -1703,8 +1852,8 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     // Step 3: Get clean text nodes and wrap the new mark
     const nodes = pageTextNodes()
 
-    let attachedNoteId = inheritedNoteId
-    if (action === 'note' && !attachedNoteId) {
+    let attachedNoteId: string | undefined
+    if (action === 'note') {
       const now = Date.now()
       const newNote: Note = {
         id: crypto.randomUUID(),
@@ -1721,10 +1870,12 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
       }
       persist({ ...pages, [pageUrl]: [newNote, ...(pages[pageUrl] ?? [])] })
       attachedNoteId = newNote.id
+    } else {
+      attachedNoteId = inheritedNoteId
     }
 
-    const highlightColor = color || settings.highlightColor || '#fef08a'
-    const highlightShape = shape ?? settings.highlightStyle ?? 'marker'
+    const highlightColor = action === 'note' ? 'transparent' : (color || settings.highlightColor || '#fef08a')
+    const highlightShape = action === 'note' ? (shape ?? 'none') : (shape ?? settings.highlightStyle ?? 'marker')
 
     const item: Highlight = {
       id: crypto.randomUUID(),
@@ -1830,7 +1981,10 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
 
       // If user manually placed the note anywhere on the page:
       if (item.placement?.manual && typeof item.placement.dx === 'number' && typeof item.placement.dy === 'number') {
-        const x = Math.max(12, Math.min(pageWidth - 270, rect.left + item.placement.dx))
+        const cardW = item.width ?? item.placement.width ?? 260
+        const minX = open && settings.panelSide === 'left' ? visibleLeft + scrollX + 12 : 12
+        const maxX = open && settings.panelSide === 'right' ? Math.max(minX, visibleRight + scrollX - cardW - 12) : Math.max(minX, pageWidth - cardW - 12)
+        const x = Math.max(minX, Math.min(maxX, rect.left + item.placement.dx))
         const y = Math.max(12, rect.top + item.placement.dy)
         const side = item.placement.side === 'left' ? 'left' : 'right'
         placements.push({
@@ -1855,16 +2009,17 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
       let y = Math.max(anchorCenterY - 20, rightLastBottom + 10)
       let side: 'left' | 'right' = 'right'
 
+      const estimatedCardHeight = (item.height ?? item.placement?.height ?? 160) + 12
       if (canFitRight) {
         side = 'right'
         x = columnRight + 12
         y = Math.max(anchorCenterY - 20, rightLastBottom + 10)
-        rightLastBottom = y + 140
+        rightLastBottom = y + estimatedCardHeight
       } else if (canFitLeft) {
         side = 'left'
         x = Math.max(12, columnLeft - 250)
         y = Math.max(anchorCenterY - 20, leftLastBottom + 10)
-        leftLastBottom = y + 140
+        leftLastBottom = y + estimatedCardHeight
       } else {
         side = 'right'
         x = Math.max(12, Math.min(pageWidth - 265, rect.left))
@@ -2236,7 +2391,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
         style={{ height: Math.max(document.documentElement.scrollHeight, document.documentElement.clientHeight) }}
       >
         {annotationPlacements.filter(({ item, note }) => (note || editingId === item.id)).map(({ item, anchorX, anchorY, x, y }) => {
-          const cardWidth = 240
+          const cardWidth = item.width ?? item.placement?.width ?? 260
           const endX = x >= anchorX ? x : x + cardWidth
           const endY = y + 16
           return (
@@ -2255,18 +2410,27 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           item={item}
           x={x}
           y={y}
+          width={item.width ?? item.placement?.width}
+          height={item.height ?? item.placement?.height}
           title={note?.title}
           body={cleanNoteBody(note?.body ?? '')}
           category={note?.category}
+          pinned={Boolean(note?.pinned)}
+          tags={note?.tags ?? []}
           editing={editingId === item.id}
           themeMode={effectiveTheme}
           onChange={(text) => setAnnotationText(item, text)}
+          onTitleChange={(newTitle) => setAnnotationTitle(item, newTitle)}
           onCategoryChange={(cat) => setAnnotationCategory(item, cat)}
+          onTogglePin={() => toggleAnnotationPin(item)}
+          onTagsChange={(nextTags) => setAnnotationTags(item, nextTags)}
+          onHoverChange={(hovering) => setHighlightActive(item.id, hovering)}
           onEditingChange={(on) => setEditing(item.id, on)}
           onToggleTask={(index, done) => { if (note) toggleInlineTask(note.id, index, done) }}
           onOpen={() => openAnnotationNote(item)}
           onRemove={() => deleteAnnotationCard(item.id)}
           onMove={(newX, newY) => moveNote(item.id, newX, newY)}
+          onResize={(newWidth, newHeight) => resizeNote(item.id, newWidth, newHeight)}
         />
       ))}
     </div>
@@ -2589,44 +2753,142 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
       {addingCollection && <form className="dn-new-collection" onSubmit={(event) => { event.preventDefault(); saveCollection() }}><input autoFocus aria-label="Collection name" placeholder="Collection name..." value={collectionDraft} onChange={(event) => setCollectionDraft(event.target.value)} /><button type="submit">Create</button><button type="button" onClick={() => { setAddingCollection(false); setCollectionDraft('') }}>Cancel</button></form>}
       <label className="dn-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.8" /><path d="m13.2 13.2 4 4" /></svg><input ref={searchRef} value={query} onChange={(event) => { setQuery(event.target.value); setLibraryOpen(true); setShowAllNotes(true) }} placeholder="Search notes" /><kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd></label>
       {statusMessage && <div className="dn-import-status" role="status">{statusMessage}<button aria-label="Dismiss message" onClick={() => setStatusMessage('')}>×</button></div>}
+      {!showAllNotes && !showTrash && orphanedHighlights.length > 0 && (
+        <div className="dn-orphan-banner" role="region" aria-label="Unanchored highlights">
+          <div className="dn-orphan-banner-title">
+            {orphanedHighlights.length} unanchored {orphanedHighlights.length === 1 ? 'note' : 'notes'} on this page
+          </div>
+          <div className="dn-orphan-list">
+            {orphanedHighlights.map((hid) => {
+              const h = highlights.find((item) => item.id === hid)
+              if (!h) return null
+              const linkedNote = h.noteId ? allNotes.find(({ note }) => note.id === h.noteId)?.note : undefined
+              return (
+                <div key={hid} className="dn-orphan-row">
+                  <span className="dn-orphan-text" title={h.text}>
+                    {linkedNote?.title || h.text.slice(0, 36) || 'Highlight'}
+                  </span>
+                  <button
+                    type="button"
+                    className="dn-orphan-btn"
+                    title="Select text on page, then click to re-attach"
+                    onClick={() => reanchorHighlight(hid)}
+                  >
+                    Re-attach
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
       {!ready ? <div className="dn-empty">Loading your notes…</div> : showTrash ? <div className="dn-trash-list">{trash.length ? trash.map((entry) => <div className="dn-trash-row" key={entry.note.id}><span><strong>{entry.note.title || 'Untitled note'}</strong><small>{safeHostname(entry.url)}</small></span><button className="dn-preview-toggle" onClick={() => restoreFromTrash(entry)}>Restore</button><button className="dn-delete" onClick={() => { const next = trash.filter((item) => item.note.id !== entry.note.id); setTrash(next); void writeTrash(next) }}>Delete forever</button></div>) : <div className="dn-empty">Trash is empty.</div>}</div> : !showAllNotes && notes.length === 0 && !query.trim() ? <div className="dn-empty-state"><strong>No notes on this page</strong><button onClick={() => createNote()}>+ New note</button></div> : filteredNotes.length === 0 ? <div className="dn-empty">{query.trim() ? `No notes match “${query}”.` : 'No notes here yet.'}</div> : <div className="dn-content">
         <div className="dn-note-list">{filteredNotes.map(({ note, url }) => {
           const isSelected = Boolean(selected && selectedId === note.id && (selectedPageUrl === url || (!showAllNotes && url === pageUrl)))
           if (isSelected && selected) {
-            const hasTasks = /(?:^|\n)\s*(?:(?:[-*+]|\d+\.)\s+)?\[\s*[xXvV]?\s*\]/.test(selected.body)
             const activeCategory = getNoteCategory(selected)
             return (
               <article key={`editor-${url}:${selected.id}`} className={`dn-editor dn-cat-${activeCategory}`}>
                 <div className="dn-editor-top">
-                  <div className="dn-editor-category-pills">
-                    {(['general', 'todo', 'idea', 'remember', 'question'] as const).map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        className={`dn-cat-pill dn-cat-${cat} ${activeCategory === cat ? 'active' : ''}`}
-                        onClick={() => {
-                          if (cat === 'todo') {
-                            const initialBody = !selected.body.trim()
-                              ? '- [ ] '
-                              : hasTasks
-                                ? selected.body
-                                : selected.body
-                                    .split('\n')
-                                    .filter(Boolean)
-                                    .map((line) => `- [ ] ${line.replace(/^\s*(?:[-*+•–—]|\d+\.)\s*/, '')}`)
-                                    .join('\n')
-                            updateSelected({ category: 'todo', body: initialBody })
-                          } else {
-                            updateSelected({ category: cat })
-                          }
-                        }}
+                  <div className="dn-type-selector-wrap" ref={catMenuRef}>
+                    <button
+                      type="button"
+                      className={`dn-cat-badge-btn dn-cat-${activeCategory}`}
+                      onClick={() => setCatMenuOpen((open) => !open)}
+                      title="Change note type"
+                      aria-label={`Note type: ${activeCategory}. Click to change.`}
+                      aria-expanded={catMenuOpen}
+                    >
+                      <span className={`dn-cat-dot dn-cat-${activeCategory}`} style={{ backgroundColor: CATEGORY_COLORS[activeCategory] }} />
+                      <span className="dn-cat-badge-label">
+                        {activeCategory === 'general' ? 'Note' : activeCategory === 'todo' ? 'To-do' : activeCategory === 'idea' ? 'Idea' : activeCategory === 'remember' ? 'Remember' : 'Question'}
+                      </span>
+                      <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="dn-cat-arrow">
+                        <polyline points="4 6 8 10 12 6" />
+                      </svg>
+                    </button>
+                    {catMenuOpen && (
+                      <div
+                        className="dn-cat-menu-dropdown"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
                       >
-                        <span className={`dn-cat-dot dn-cat-${cat}`} />
-                        {cat === 'general' ? 'Note' : cat === 'todo' ? 'To-do' : cat === 'idea' ? 'Idea' : cat === 'remember' ? 'Remember' : 'Question'}
-                      </button>
-                    ))}
+                        {(['general', 'todo', 'idea', 'remember', 'question'] as const).map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            className={`dn-cat-menu-item dn-cat-${cat} ${activeCategory === cat ? 'active' : ''}`}
+                            onClick={() => {
+                              setCatMenuOpen(false)
+                              if (cat === 'todo') {
+                                const initialBody = !selected.body.trim()
+                                  ? '- [ ] '
+                                  : selected.body.includes('- [ ]') || selected.body.includes('- [x]')
+                                    ? selected.body
+                                    : selected.body
+                                        .split('\n')
+                                        .filter(Boolean)
+                                        .map((line) => `- [ ] ${line.replace(/^\s*(?:[-*+•–—]|\d+\.)\s*/, '')}`)
+                                        .join('\n')
+                                updateSelected({ category: 'todo', body: initialBody })
+                              } else {
+                                updateSelected({ category: cat })
+                              }
+                            }}
+                          >
+                            <span className={`dn-cat-dot dn-cat-${cat}`} style={{ backgroundColor: CATEGORY_COLORS[cat] }} />
+                            <span className="dn-menu-cat-name">
+                              {cat === 'general' ? 'Note' : cat === 'todo' ? 'To-do' : cat === 'idea' ? 'Idea' : cat === 'remember' ? 'Remember' : 'Question'}
+                            </span>
+                            {activeCategory === cat ? (
+                              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke={CATEGORY_COLORS[cat]} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="dn-menu-check">
+                                <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" />
+                              </svg>
+                            ) : null}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="dn-editor-actions">
+                    {(selected.history?.length ?? 0) > 0 && (
+                      <div className="dn-history-wrap">
+                        <button
+                          type="button"
+                          className={`dn-action-btn ${historyOpen ? 'active' : ''}`}
+                          onClick={() => setHistoryOpen((o) => !o)}
+                          title="Version history"
+                          aria-label="Version history"
+                          aria-expanded={historyOpen}
+                        >
+                          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                            <path d="M3 3v5h5" />
+                            <path d="M12 7v5l4 2" />
+                          </svg>
+                        </button>
+                        {historyOpen && (
+                          <div className="dn-history-dropdown">
+                            <div className="dn-history-header">Previous versions</div>
+                            {[...(selected.history ?? [])].reverse().map((rev) => (
+                              <button
+                                key={rev.id}
+                                type="button"
+                                className="dn-history-item"
+                                onClick={() => {
+                                  updateSelected({ title: rev.title, body: rev.body })
+                                  setHistoryOpen(false)
+                                  setStatusMessage('Restored previous version.')
+                                }}
+                              >
+                                <span className="dn-history-time">{new Date(rev.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                <span className="dn-history-preview">{rev.title || rev.body.slice(0, 40) || 'Empty snapshot'}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <button
                       type="button"
                       className={`dn-action-btn ${selected.pinned ? 'active' : ''}`}
@@ -2666,11 +2928,14 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
                   </div>
                 </div>
                 <input className="dn-title" placeholder="Title (optional)" value={selected.title} onChange={(event) => updateNote('title', event.target.value)} />
-                {activeCategory === 'todo' ? (
-                  <TodoEditor body={selected.body} onChange={(body) => updateNote('body', body)} />
-                ) : (
-                  <textarea className="dn-body" placeholder="Start writing…" value={selected.body} onChange={(event) => updateNote('body', event.target.value)} />
-                )}
+                <TeamsNoteEditor
+                  key={selected.id}
+                  body={selected.body}
+                  onChange={(body) => updateNote('body', body)}
+                  category={activeCategory}
+                  placeholder={activeCategory === 'todo' ? 'Add checklist items (- [ ] task)...' : 'Write your note here...'}
+                  onToggleTask={(lineIdx, done) => toggleInlineTask(selected.id, lineIdx, done)}
+                />
                 <TagInput key={selected.id} tags={selected.tags ?? []} onCommit={(tags) => updateNote('tags', tags)} />
                 <div className="dn-editor-collections">
                   <div className="dn-editor-collections-pills">
@@ -2729,12 +2994,19 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           const noteTitle = cleanDisplayTitle(note)
           const notePreview = cleanDisplayPreview(note)
           const noteCat = getNoteCategory(note)
+          const linkedHighlightId = url === pageUrl ? highlights.find((h) => h.noteId === note.id)?.id : undefined
           return (
-            <div key={`${url}:${note.id}`} className={`dn-note-row-wrap dn-cat-${noteCat}`}>
+            <div
+              key={`${url}:${note.id}`}
+              className={`dn-note-row-wrap dn-cat-${noteCat}`}
+              onMouseEnter={() => setHighlightActive(linkedHighlightId, true)}
+              onMouseLeave={() => setHighlightActive(linkedHighlightId, false)}
+            >
               {showAllNotes && <input className="dn-bulk-check" type="checkbox" aria-label={`Select ${noteTitle}`} checked={bulkSelection.includes(note.id)} onChange={(event) => setBulkSelection((ids) => event.target.checked ? [...ids, note.id] : ids.filter((id) => id !== note.id))} />}
               <button className="dn-note-row" onClick={() => {
                 setSelectedPageUrl(url)
                 setSelectedId(note.id)
+                if (url === pageUrl) scrollToHighlightByNoteId(note.id)
               }}>
                 <span className="dn-note-row-text">
                   <strong>{note.pinned ? <span className="dn-pinned-badge" title="Pinned note">● </span> : null}<SearchMatch text={noteTitle} query={query} /></strong>
