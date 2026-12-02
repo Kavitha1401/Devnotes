@@ -1089,6 +1089,16 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     updateSelected({ [field]: value } as Partial<Note>)
   }
 
+  const toggleArchiveNote = (noteId: string, noteUrl: string, archived: boolean) => {
+    const now = new Date().getTime()
+    persist({
+      ...pages,
+      [noteUrl]: (pages[noteUrl] ?? []).map((note) =>
+        note.id === noteId ? { ...note, archived, updatedAt: now } : note
+      ),
+    })
+  }
+
   const deleteNote = (noteId?: string, noteUrl?: string) => {
     const targetId = noteId ?? selected?.id
     if (!targetId) return
@@ -1640,6 +1650,12 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
     if (!item.noteId) return
     const noteUrl = allNotes.find(({ note }) => note.id === item.noteId)?.url ?? pageUrl
     persist({ ...pages, [noteUrl]: (pages[noteUrl] ?? []).map((note) => note.id === item.noteId ? { ...note, pinned: !note.pinned, updatedAt: Date.now() } : note) })
+  }
+
+  const toggleAnnotationFavorite = (item: Highlight) => {
+    if (!item.noteId) return
+    const noteUrl = allNotes.find(({ note }) => note.id === item.noteId)?.url ?? pageUrl
+    persist({ ...pages, [noteUrl]: (pages[noteUrl] ?? []).map((note) => note.id === item.noteId ? { ...note, favorite: !note.favorite, updatedAt: Date.now() } : note) })
   }
 
   const setAnnotationTags = (item: Highlight, tags: string[]) => {
@@ -2481,6 +2497,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           body={cleanNoteBody(note?.body ?? '')}
           category={note?.category}
           pinned={Boolean(note?.pinned)}
+          favorite={Boolean(note?.favorite)}
           tags={note?.tags ?? []}
           collections={collections}
           collectionIds={note?.collectionIds ?? []}
@@ -2490,6 +2507,7 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           onTitleChange={(newTitle) => setAnnotationTitle(item, newTitle)}
           onCategoryChange={(cat) => setAnnotationCategory(item, cat)}
           onTogglePin={() => toggleAnnotationPin(item)}
+          onToggleFavorite={() => toggleAnnotationFavorite(item)}
           onTagsChange={(nextTags) => setAnnotationTags(item, nextTags)}
           onCollectionIdsChange={(nextIds) => setAnnotationCollections(item, nextIds)}
           onHoverChange={(hovering) => setHighlightActive(item.id, hovering)}
@@ -2759,7 +2777,26 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           <div className="dn-bulk-buttons">
             <button type="button" className="dn-bulk-btn" onClick={() => { setBulkTagEditing(true); setBulkCollectionEditing(false) }}>Add tags</button>
             <button type="button" className="dn-bulk-btn" onClick={() => { setBulkCollectionEditing(true); setBulkTagEditing(false) }}>Add to collection</button>
-            <button type="button" className="dn-bulk-btn" onClick={() => bulkUpdate((note) => ({ ...note, archived: true }))}>Archive</button>
+            <button
+              type="button"
+              className="dn-bulk-btn"
+              onClick={() => {
+                bulkUpdate((note) => ({ ...note, favorite: !showFavorites }))
+                setBulkSelection([])
+              }}
+            >
+              {showFavorites ? 'Unfavorite' : 'Favorite'}
+            </button>
+            <button
+              type="button"
+              className="dn-bulk-btn"
+              onClick={() => {
+                bulkUpdate((note) => ({ ...note, archived: !showArchived }))
+                setBulkSelection([])
+              }}
+            >
+              {showArchived ? 'Unarchive' : 'Archive'}
+            </button>
             <button type="button" className="dn-bulk-btn dn-bulk-btn-clear" onClick={() => { setBulkSelection([]); setBulkTagEditing(false); setBulkCollectionEditing(false) }}>Clear</button>
           </div>
         </div>
@@ -2850,7 +2887,72 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
           </div>
         </div>
       )}
-      {!ready ? <div className="dn-empty">Loading your notes…</div> : showTrash ? <div className="dn-trash-list">{trash.length ? trash.map((entry) => <div className="dn-trash-row" key={entry.note.id}><span><strong>{entry.note.title || 'Untitled note'}</strong><small>{safeHostname(entry.url)}</small></span><button className="dn-preview-toggle" onClick={() => restoreFromTrash(entry)}>Restore</button><button className="dn-delete" onClick={() => { const next = trash.filter((item) => item.note.id !== entry.note.id); setTrash(next); void writeTrash(next) }}>Delete forever</button></div>) : <div className="dn-empty">Trash is empty.</div>}</div> : !showAllNotes && notes.length === 0 && !query.trim() ? <div className="dn-empty-state"><strong>No notes on this page</strong><button onClick={() => createNote()}>+ New note</button></div> : filteredNotes.length === 0 ? <div className="dn-empty">{query.trim() ? `No notes match “${query}”.` : 'No notes here yet.'}</div> : <div className="dn-content">
+      {!ready ? <div className="dn-empty">Loading your notes…</div> : showTrash ? (
+        <div className="dn-trash-view">
+          {trash.length > 0 ? (
+            <>
+              <div className="dn-trash-toolbar">
+                <span className="dn-trash-retention">Auto-deletes after {settings.trashRetentionDays} days</span>
+                <button
+                  type="button"
+                  className="dn-trash-empty-btn"
+                  onClick={() => {
+                    setTrash([])
+                    void writeTrash([], settings.trashRetentionDays)
+                    setStatusMessage('Trash emptied.')
+                  }}
+                >
+                  Empty trash
+                </button>
+              </div>
+              <div className="dn-trash-list">
+                {trash.map((entry) => (
+                  <div className="dn-trash-row" key={entry.note.id}>
+                    <div className="dn-trash-row-main">
+                      <strong>{cleanDisplayTitle(entry.note)}</strong>
+                      <p className="dn-trash-preview">{cleanDisplayPreview(entry.note)}</p>
+                      <small className="dn-trash-meta">
+                        {safeHostname(entry.url)} · Deleted {new Date(entry.deletedAt).toLocaleDateString()}
+                      </small>
+                    </div>
+                    <div className="dn-trash-actions">
+                      <button
+                        type="button"
+                        className="dn-trash-restore-btn"
+                        onClick={() => restoreFromTrash(entry)}
+                      >
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        className="dn-trash-delete-btn"
+                        onClick={() => {
+                          const next = trash.filter((item) => item.note.id !== entry.note.id)
+                          setTrash(next)
+                          void writeTrash(next, settings.trashRetentionDays)
+                        }}
+                      >
+                        Delete forever
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="dn-empty-state">
+              <div className="dn-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="3 6 5 6 21 6" />
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                </svg>
+              </div>
+              <strong>Trash is empty</strong>
+              <p>Deleted notes stay here for {settings.trashRetentionDays} days before being permanently removed.</p>
+            </div>
+          )}
+        </div>
+      ) : !showAllNotes && notes.length === 0 && !query.trim() ? <div className="dn-empty-state"><strong>No notes on this page</strong><button onClick={() => createNote()}>+ New note</button></div> : filteredNotes.length === 0 ? <div className="dn-empty">{query.trim() ? `No notes match “${query}”.` : 'No notes here yet.'}</div> : <div className="dn-content">
         <div className="dn-note-list">{filteredNotes.map(({ note, url }) => {
           const isSelected = Boolean(selected && selectedId === note.id && (selectedPageUrl === url || (!showAllNotes && url === pageUrl)))
           if (isSelected && selected) {
@@ -2959,6 +3061,17 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
                     )}
                     <button
                       type="button"
+                      className={`dn-action-btn is-fav ${selected.favorite ? 'active' : ''}`}
+                      onClick={() => updateSelected({ favorite: !selected.favorite })}
+                      title={selected.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                      aria-label={selected.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill={selected.favorite ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
                       className={`dn-action-btn ${selected.pinned ? 'active' : ''}`}
                       onClick={() => updateSelected({ pinned: !selected.pinned })}
                       title={selected.pinned ? 'Unpin note' : 'Pin note'}
@@ -2967,6 +3080,19 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
                       <svg viewBox="0 0 24 24" width="13" height="13" fill={selected.pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <line x1="12" y1="17" x2="12" y2="22" />
                         <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V5h1a1 1 0 0 0 0-2H8a1 1 0 0 0 0 2h1v5.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className={`dn-action-btn ${selected.archived ? 'active' : ''}`}
+                      onClick={() => updateSelected({ archived: !selected.archived })}
+                      title={selected.archived ? 'Unarchive note' : 'Archive note'}
+                      aria-label={selected.archived ? 'Unarchive note' : 'Archive note'}
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <rect width="20" height="5" x="2" y="3" rx="1" />
+                        <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+                        <path d="M10 12h4" />
                       </svg>
                     </button>
                     <button
@@ -2996,6 +3122,22 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
                   </div>
                 </div>
                 <input className="dn-title" placeholder="Title (optional)" value={selected.title} onChange={(event) => updateNote('title', event.target.value)} />
+                {/^https?:\/\//i.test(selectedPageUrl) && (
+                  <a
+                    href={selectedPageUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="dn-editor-source-url"
+                    title={`Open ${selectedPageUrl}`}
+                  >
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                      <polyline points="15 3 21 3 21 9" />
+                      <line x1="10" y1="14" x2="21" y2="3" />
+                    </svg>
+                    <span>{selectedPageUrl.replace(/^https?:\/\//i, '')}</span>
+                  </a>
+                )}
                 <TeamsNoteEditor
                   key={selected.id}
                   body={selected.body}
@@ -3081,6 +3223,20 @@ function App({ messageTarget = window }: { messageTarget?: EventTarget }) {
                   <small>{showAllNotes || query ? safeHostname(url) + ' · ' : ''}{notePreview}</small>
                 </span>
               </button>
+              {note.archived && (
+                <button
+                  type="button"
+                  className="dn-row-unarchive-btn"
+                  title="Unarchive note"
+                  aria-label="Unarchive note"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    toggleArchiveNote(note.id, url, false)
+                  }}
+                >
+                  Unarchive
+                </button>
+              )}
               <button className="dn-row-delete-btn" title="Delete note" aria-label="Delete note" onClick={(event) => { event.stopPropagation(); deleteNote(note.id, url) }}>×</button>
             </div>
           )

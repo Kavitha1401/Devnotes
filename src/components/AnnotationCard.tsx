@@ -21,6 +21,7 @@ export function AnnotationCard({
   body,
   category = 'general',
   pinned = false,
+  favorite = false,
   tags = [],
   collections = [],
   collectionIds = [],
@@ -29,6 +30,7 @@ export function AnnotationCard({
   onTitleChange,
   onCategoryChange,
   onTogglePin,
+  onToggleFavorite,
   onTagsChange,
   onCollectionIdsChange,
   onHoverChange,
@@ -49,6 +51,7 @@ export function AnnotationCard({
   body: string
   category?: NoteCategory
   pinned?: boolean
+  favorite?: boolean
   tags?: string[]
   collections?: Collection[]
   collectionIds?: string[]
@@ -57,6 +60,7 @@ export function AnnotationCard({
   onTitleChange?: (title: string) => void
   onCategoryChange?: (category: NoteCategory) => void
   onTogglePin?: () => void
+  onToggleFavorite?: () => void
   onTagsChange?: (tags: string[]) => void
   onCollectionIdsChange?: (collectionIds: string[]) => void
   onHoverChange?: (hovering: boolean) => void
@@ -337,6 +341,22 @@ export function AnnotationCard({
         </div>
 
         <div className="dn-card-header-right">
+          {onToggleFavorite && (
+            <button
+              type="button"
+              className={`dn-card-fav-btn ${favorite ? 'is-favorite' : ''}`}
+              title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+              aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'}
+              onClick={(event) => {
+                event.stopPropagation()
+                onToggleFavorite()
+              }}
+            >
+              <svg viewBox="0 0 24 24" width="11" height="11" fill={favorite ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+            </button>
+          )}
           {onTogglePin && (
             <button
               type="button"
